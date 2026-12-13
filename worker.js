@@ -813,4 +813,4 @@ async function cronJob(env) {
       await env.FAMILY_BOT_KV.put(flagDaily, '1', { expirationTtl: 86400 });
     }
   }
-  }
+}
