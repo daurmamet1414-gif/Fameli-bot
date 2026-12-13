@@ -1,0 +1,10 @@
+name = "dry-mouse-2ec5"
+main = "worker.js"
+compatibility_date = "2024-03-01"
+
+[ai]
+binding = "AI"
+
+[[kv_namespaces]]
+binding = "FAMILY_BOT_KV"
+id = "ad3399760dc04a79b94c348d02dce715"
