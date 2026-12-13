@@ -551,18 +551,18 @@ async function renderCheck(env, chatId, mid, key, title, prefix, back) {
 }
 
 async function askAI(env, userText) {
-  if (!env.AI) return "⚠️ Ошибка: ИИ не подключен в настройках Cloudflare. Добавьте binding с именем AI.";
+  if (!env.AI) return "⚠️ Ошибка: ИИ не подключен в настройках Cloudflare.";
   try {
-    const response = await env.AI.run('@cf/meta/llama-3-8b-instruct', {
+    const response = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
       messages: [
-        { role: "system", content: "Ты умный, краткий и заботливый семейный помощник. Отвечай по делу, дружелюбно и без лишней воды. Ты общаешься с мужем и женой." },
+        { role: "system", content: "Ты умный, краткий и заботливый семейный помощник. Отвечай по делу, дружелюбно и без лишней воды." },
         { role: "user", content: userText }
       ]
     });
-    return response.response;
+    return response.response || "Не удалось получить ответ.";
   } catch (e) {
-    console.error(e);
-    return "❌ Ошибка при запросе к ИИ. Попробуй позже.";
+    console.error("AI Error:", e);
+    return `❌ Ошибка ИИ: ${e.message || "попробуй позже"}`;
   }
 }
 
