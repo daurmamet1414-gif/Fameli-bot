@@ -73,7 +73,7 @@ const SERIES = {
 };
 
 const NIGHT_QUESTIONS = [
-  "О чем ты мечтала в детстве, но уже забыла?", "За что ты полюбила меня в первый месяц знакомства?", 
+  "О чем ты мечтала в детстве, но уже забыла?", "За что ты полюбила меня в первый месяц знакомства?",
   "Куда бы ты хотела сбежать на выходные, если бы у нас были деньги?", "Какое твое самое яркое воспоминание за этот год?",
   "Что бы ты хотела изменить в нашем доме?", "За что ты сегодня себе сказала 'спасибо'?", "Какой фильм тебе хочется пересмотреть прямо сейчас?"
 ];
@@ -93,6 +93,10 @@ const sendMsg = (env, chatId, text, kb) => api(env, 'sendMessage', {
 
 const sendPhoto = (env, chatId, photoId, caption, kb) => api(env, 'sendPhoto', {
   chat_id: chatId, photo: photoId, caption, parse_mode: 'HTML', ...(kb ? { reply_markup: kb } : {})
+});
+
+const sendVoice = (env, chatId, voiceId, caption, kb) => api(env, 'sendVoice', {
+  chat_id: chatId, voice: voiceId, ...(caption ? { caption, parse_mode: 'HTML' } : {}), ...(kb ? { reply_markup: kb } : {})
 });
 
 const editMsg = (env, chatId, mid, text, kb) => api(env, 'editMessageText', {
@@ -128,8 +132,9 @@ function localNow(tz) {
   };
 }
 
-const mainReplyKeyboard = {
+const mainKB = {
   keyboard: [
+    [{ text: '😌 Жан' }],
     [{ text: '📝 Заметки' }, { text: '💌 Комплименты' }],
     [{ text: '😊 Настроение' }, { text: '🛒 Покупки' }],
     [{ text: '📊 Планы' }, { text: '✨ Хочу сегодня' }],
@@ -199,7 +204,34 @@ const KB = {
 
 async function showMain(env, chatId, uid) {
   if (uid) await clearState(env, uid);
-  await sendMsg(env, chatId, '🏠 <b>Главное меню</b>\nПользуйтесь кнопками внизу 👇', mainReplyKeyboard);
+  await sendMsg(env, chatId, '🏠 <b>Главное меню</b>\nПользуйтесь кнопками внизу 👇', mainKB);
+}
+
+async function showJanMenu(env, chatId, mid, uid) {
+  const items = await kvGetJSON(env, 'jan_audio', []);
+  const isHusband = String(uid) === String(env.HUSBAND_ID);
+  let text, kb;
+
+  if (!items.length) {
+    text = isHusband
+      ? '😌 <b>Аудио для Жан</b>\n\nПока пусто. Запиши голосовое сообщение — я сохраню его как кнопку.\n\n<i>Можно сразу с подписью в том же сообщении — она станет названием кнопки.</i>'
+      : '😌 <b>Жан</b>\n\nПока пусто. Скоро тут появятся сообщения ❤️';
+    kb = { inline_keyboard: [[{ text: '🔙 В меню', callback_data: 'm_main' }]] };
+  } else {
+    const rows = items.map((it, i) => {
+      const label = (it.label || 'Без названия').slice(0, 30);
+      const playBtn = { text: `🎧 ${label}`, callback_data: `jan_play:${i}` };
+      return isHusband ? [playBtn, { text: '🗑', callback_data: `jan_del:${i}` }] : [playBtn];
+    });
+    rows.push([{ text: '🔙 В меню', callback_data: 'm_main' }]);
+    text = isHusband
+      ? `😌 <b>Аудио для Жан</b>\n\nСохранено: <b>${items.length}</b>\n\nЧтобы добавить новое — пришли голосовое (можно с подписью в том же сообщении).`
+      : '😌 <b>Сообщения от мужа</b>\n\nНажми, чтобы послушать:';
+    kb = { inline_keyboard: rows };
+  }
+
+  if (mid) await editMsg(env, chatId, mid, text, kb);
+  else await sendMsg(env, chatId, text, kb);
 }
 
 async function showChildren(env, chatId, mid) {
@@ -372,11 +404,11 @@ async function handleCallback(env, cb) {
     case 'notes_pop': { const arr = await kvGetJSON(env, 'notes', []); arr.pop(); await kvSet(env, 'notes', arr); return showNotes(env, chatId, mid); }
     case 'comp_rand': return editMsg(env, chatId, mid, `💌 ${esc(CUSTOM_COMPLIMENTS[Math.floor(Math.random() * CUSTOM_COMPLIMENTS.length)])}`, { inline_keyboard: [[{ text: '🔁 Ещё', callback_data: 'comp_rand' }], [{ text: '🔙 Назад', callback_data: 'm_compliments' }]] });
     case 'shop_add': await setState(env, uid, 'shop_text'); return editMsg(env, chatId, mid, 'Что купить?', KB.cancel);
-    
+
     case 'plan_add': await setState(env, uid, 'plan_text'); return editMsg(env, chatId, mid, 'Введите план (например, Оплатить кредит):', KB.cancel);
 
-    case 'mem_add': 
-      await setState(env, uid, 'mem_wait_photo'); 
+    case 'mem_add':
+      await setState(env, uid, 'mem_wait_photo');
       return editMsg(env, chatId, mid, '📸 Отправьте мне фотографию и добавьте к ней подпись (текст) в одном сообщении.', KB.cancel);
     case 'mem_rand': {
       const items = await kvGetJSON(env, 'memories', []);
@@ -412,8 +444,24 @@ async function handleCallback(env, cb) {
     default: break;
   }
 
+  if (data.startsWith('jan_play:')) {
+    const idx = Number(data.split(':')[1]);
+    const items = await kvGetJSON(env, 'jan_audio', []);
+    const item = items[idx];
+    if (!item) return sendMsg(env, chatId, '⚠️ Запись не найдена.');
+    return sendVoice(env, chatId, item.file_id);
+  }
+
+  if (data.startsWith('jan_del:')) {
+    if (String(uid) !== String(env.HUSBAND_ID)) return;
+    const idx = Number(data.split(':')[1]);
+    const items = await kvGetJSON(env, 'jan_audio', []);
+    if (items[idx]) { items.splice(idx, 1); await kvSet(env, 'jan_audio', items); }
+    return showJanMenu(env, chatId, mid, uid);
+  }
+
   if (data.startsWith('tz:')) { await kvSet(env, 'settings:tz', data.split(':')[1]); return showSettings(env, chatId, mid, `✅ Пояс: UTC${Number(data.split(':')[1]) >= 0 ? '+' : ''}${data.split(':')[1]}`); }
-  
+
   if (data.startsWith('mood:')) {
     const mood = data.split(':')[1];
     const responses = {
@@ -430,7 +478,7 @@ async function handleCallback(env, cb) {
     };
     const reply = responses[mood] || "Я рядом.";
     await editMsg(env, chatId, mid, `Твое настроение: <b>${mood}</b>\n\n${reply}`, { inline_keyboard: [[{ text: '🔙 В меню', callback_data: 'm_main' }]] });
-    
+
     if (String(uid) === String(env.WIFE_ID) && env.HUSBAND_ID) {
        const husbandMsg = `⚠️ <b>Жан отметила настроение:</b> ${mood}\n\n${mood === 'tired' || mood === 'sad' ? 'Ей сейчас нужна поддержка. Может, обнимешь или закажешь вкусняшку?' : 'Всё хорошо!'}`;
        await sendMsg(env, env.HUSBAND_ID, husbandMsg);
@@ -443,9 +491,9 @@ async function handleCallback(env, cb) {
     const list = type === 'movie' ? MOVIES[genre] : SERIES[genre];
     if (!list) return;
     const item = list[Math.floor(Math.random() * list.length)];
-    
+
     await env.FAMILY_BOT_KV.put(`wish_pending:${uid}`, JSON.stringify({ type, genre, item }));
-    
+
     const typeName = type === 'movie' ? 'Фильм' : 'Сериал';
     await editMsg(env, chatId, mid, `🎬 <b>Предложение:</b>\nПосмотреть ${typeName.toLowerCase()} «${item}»?\n\nЖанр: ${genre}`, { inline_keyboard: [
       [{ text: '✅ Смотрим!', callback_data: `wish_final:${type}` }],
@@ -459,14 +507,14 @@ async function handleCallback(env, cb) {
     const type = data.split(':')[1];
     const pendingStr = await env.FAMILY_BOT_KV.get(`wish_pending:${uid}`);
     if (!pendingStr) return editMsg(env, chatId, mid, 'Ошибка. Попробуйте заново.', { inline_keyboard: [[{ text: '🔙 В меню', callback_data: 'm_main' }]] });
-    
+
     const { item } = JSON.parse(pendingStr);
     const text = `Посмотреть ${type === 'movie' ? 'фильм' : 'сериал'} «${item}»`;
-    
+
     await clearState(env, uid);
     await env.FAMILY_BOT_KV.delete(`wish_pending:${uid}`);
     await editMsg(env, chatId, mid, `Ты предложил: <b>${text}</b>. Ждем ответа!`, { inline_keyboard: [[{ text: '🔙 В меню', callback_data: 'm_main' }]] });
-    
+
     const partnerId = String(uid) === String(env.WIFE_ID) ? env.HUSBAND_ID : env.WIFE_ID;
     if (partnerId) {
       const kb = { inline_keyboard: [
@@ -536,7 +584,7 @@ async function handleCallback(env, cb) {
     return renderCheck(env, chatId, mid, 'shopping', '🛒 <b>Покупки</b>', 'shop', 'm_main');
   }
 
-  await sendMsg(env, chatId, 'Кнопка устарела. /start', mainReplyKeyboard);
+  await sendMsg(env, chatId, 'Кнопка устарела. /start', mainKB);
 }
 
 async function renderCheck(env, chatId, mid, key, title, prefix, back) {
@@ -567,11 +615,32 @@ async function askAI(env, userText) {
 }
 
 async function handleMessage(env, msg) {
-  const uid = msg.from.id; const chatId = msg.chat.id; 
+  const uid = msg.from.id; const chatId = msg.chat.id;
   const state = await getState(env, uid);
   const author = String(uid) === String(env.WIFE_ID) ? 'Жан' : 'Муж';
   const tz = await getTz(env);
   const now = localNow(tz);
+
+  // ГОЛОСОВЫЕ ОТ МУЖА = АУДИО ДЛЯ ЖАН
+  if (msg.voice) {
+    if (String(uid) === String(env.HUSBAND_ID) && !state) {
+      const fileId = msg.voice.file_id;
+      const caption = (msg.caption || '').trim();
+      if (caption) {
+        const items = await kvGetJSON(env, 'jan_audio', []);
+        const label = caption.slice(0, 50);
+        items.push({ label, file_id: fileId });
+        await kvSet(env, 'jan_audio', items);
+        await sendMsg(env, chatId, `✅ Сохранено как «${esc(label)}»`, mainKB);
+        return showJanMenu(env, chatId, null, uid);
+      } else {
+        await env.FAMILY_BOT_KV.put(`temp_jan_voice:${uid}`, fileId);
+        await setState(env, uid, 'jan_wait_label');
+        return sendMsg(env, chatId, '🎙 Голосовое получено! Пришли подпись для кнопки (например: «Поддержка» или «Скучаю»).\n\n<i>Совет: в следующий раз можешь добавить подпись прямо к голосовому — тогда я сразу сохраню.</i>', KB.cancel);
+      }
+    }
+    return sendMsg(env, chatId, '⚠️ Голосовые сейчас не принимаю. Выбери пункт в меню 👇', mainKB);
+  }
 
   if (msg.photo && state === 'mem_wait_photo') {
     const photoId = msg.photo[msg.photo.length - 1].file_id;
@@ -580,12 +649,12 @@ async function handleMessage(env, msg) {
     arr.push({ file_id: photoId, caption, date: now.iso, author });
     await kvSet(env, 'memories', arr);
     await clearState(env, uid);
-    await sendMsg(env, chatId, '✅ Воспоминание сохранено в копилку!', mainReplyKeyboard);
+    await sendMsg(env, chatId, '✅ Воспоминание сохранено в копилку!', mainKB);
     return showMemory(env, chatId, null);
   }
 
   if (msg.document) {
-    await sendMsg(env, chatId, `📁 Файл <b>${esc(msg.document.file_name)}</b> получен! Я его сохранил.`, mainReplyKeyboard);
+    await sendMsg(env, chatId, `📁 Файл <b>${esc(msg.document.file_name)}</b> получен! Я его сохранил.`, mainKB);
     return;
   }
 
@@ -593,6 +662,7 @@ async function handleMessage(env, msg) {
   if (!text) return;
 
   if (text === '/start' || text === '/menu' || text === '/cancel' || text === '🏠 В меню') return showMain(env, chatId, uid);
+  if (text === '😌 Жан') { await clearState(env, uid); return showJanMenu(env, chatId, null, uid); }
   if (text === '📝 Заметки') { await clearState(env, uid); return showNotes(env, chatId, null); }
   if (text === '💌 Комплименты') { await clearState(env, uid); return showCompliments(env, chatId, null); }
   if (text === '😊 Настроение') { await clearState(env, uid); return showMood(env, chatId, null); }
@@ -607,10 +677,10 @@ async function handleMessage(env, msg) {
 
   if (text === '🤖 Спросить ИИ') {
     await setState(env, uid, 'ai_chat');
-    return sendMsg(env, chatId, '🤖 <b>Я слушаю!</b> Задай свой вопрос текстом. \n\nДля выхода просто нажми любую кнопку меню.', mainReplyKeyboard);
+    return sendMsg(env, chatId, '🤖 <b>Я слушаю!</b> Задай свой вопрос текстом.\n\nДля выхода просто нажми любую кнопку меню.', mainKB);
   }
 
-  if (!state) return sendMsg(env, chatId, 'Выберите пункт в меню 👇', mainReplyKeyboard);
+  if (!state) return sendMsg(env, chatId, 'Выберите пункт в меню 👇', mainKB);
 
   if (state.startsWith('ch_text:')) {
     const parts = state.split(':');
@@ -633,9 +703,24 @@ async function handleMessage(env, msg) {
 
   switch (state) {
     case 'ai_chat': {
-      await sendMsg(env, chatId, '⏳ <i>Думаю...</i>', mainReplyKeyboard);
+      await sendMsg(env, chatId, '⏳ <i>Думаю...</i>', mainKB);
       const aiReply = await askAI(env, text);
-      return sendMsg(env, chatId, aiReply, mainReplyKeyboard);
+      return sendMsg(env, chatId, aiReply, mainKB);
+    }
+    case 'jan_wait_label': {
+      const fileId = await env.FAMILY_BOT_KV.get(`temp_jan_voice:${uid}`);
+      if (!fileId) {
+        await clearState(env, uid);
+        return sendMsg(env, chatId, '⚠️ Голосовое не найдено, попробуй прислать заново.', mainKB);
+      }
+      const items = await kvGetJSON(env, 'jan_audio', []);
+      const label = text.slice(0, 50) || 'Без названия';
+      items.push({ label, file_id: fileId });
+      await kvSet(env, 'jan_audio', items);
+      await env.FAMILY_BOT_KV.delete(`temp_jan_voice:${uid}`);
+      await clearState(env, uid);
+      await sendMsg(env, chatId, `✅ Сохранено как «${esc(label)}»`, mainKB);
+      return showJanMenu(env, chatId, null, uid);
     }
     case 'note_text': {
       const arr = await kvGetJSON(env, 'notes', []); arr.push({ text, date: now.iso, author });
@@ -652,7 +737,7 @@ async function handleMessage(env, msg) {
     case 'wish_do:Ужин': case 'wish_do:Погулять': case 'wish_do:Свой вариант': {
       const action = state.split(':')[1];
       await clearState(env, uid);
-      await sendMsg(env, chatId, `Ты предложил: <b>${action}</b> — <i>${esc(text)}</i>. Ждем ответа!`, mainReplyKeyboard);
+      await sendMsg(env, chatId, `Ты предложил: <b>${action}</b> — <i>${esc(text)}</i>. Ждем ответа!`, mainKB);
       const partnerId = String(uid) === String(env.WIFE_ID) ? env.HUSBAND_ID : env.WIFE_ID;
       if (partnerId) {
         const kb = { inline_keyboard: [
@@ -666,12 +751,12 @@ async function handleMessage(env, msg) {
     case 'work_remind': {
       const arr = await kvGetJSON(env, 'work_reminders', []); arr.push({ text, date: now.iso, author });
       await kvSet(env, 'work_reminders', arr); await clearState(env, uid);
-      await sendMsg(env, chatId, '✅ Напоминание сохранено!', mainReplyKeyboard); return showWork(env, chatId, null);
+      await sendMsg(env, chatId, '✅ Напоминание сохранено!', mainKB); return showWork(env, chatId, null);
     }
     case 'work_meeting': {
       const arr = await kvGetJSON(env, 'work_meetings', []); arr.push({ text, date: now.iso, author });
       await kvSet(env, 'work_meetings', arr); await clearState(env, uid);
-      await sendMsg(env, chatId, '✅ Встреча записана!', mainReplyKeyboard); return showWork(env, chatId, null);
+      await sendMsg(env, chatId, '✅ Встреча записана!', mainKB); return showWork(env, chatId, null);
     }
     case 'task_text': {
       await env.FAMILY_BOT_KV.put(`temp_task:${uid}`, text);
@@ -679,7 +764,7 @@ async function handleMessage(env, msg) {
       return sendMsg(env, chatId, `Кому назначить задачу:\n<i>«${esc(text)}»</i>?`, KB.tasks_assign);
     }
     default:
-      await clearState(env, uid); return sendMsg(env, chatId, 'Состояние сброшено.', mainReplyKeyboard);
+      await clearState(env, uid); return sendMsg(env, chatId, 'Состояние сброшено.', mainKB);
   }
 }
 
