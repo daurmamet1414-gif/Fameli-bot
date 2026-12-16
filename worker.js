@@ -1,5 +1,6 @@
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+
 const CUSTOM_COMPLIMENTS = [
   "Жан, ты моё самое любимое чудо на свете 💖",
   "Солнце, с тобой каждый день становится лучше, чем вчера ✨",
