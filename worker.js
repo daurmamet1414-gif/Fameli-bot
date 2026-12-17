@@ -217,7 +217,6 @@ async function handleMessage(env, msg) {
     return;
   }
 
-  // Команда /start
   if (text === '/start' || text === '/menu') {
     await clearState(env, uid);
     await sendMsg(
@@ -229,14 +228,12 @@ async function handleMessage(env, msg) {
     return;
   }
 
-  // Проверка состояния (FSM)
   const st = await getState(env, uid);
   if (st && st.action) {
     const handled = await handleStateMessage(env, msg, st, uid, chatId, text);
     if (handled) return;
   }
 
-  // Обработка Reply-кнопок
   switch (text) {
     case '📝 Заметки':
       await openNotes(env, chatId);
@@ -285,13 +282,11 @@ async function handleMessage(env, msg) {
       return;
   }
 
-  // Голосовое от мужа вне состояния — проверяем, для «😌 Жан»
   if (uid === hid && msg.voice) {
     await handleHusbandVoice(env, msg, chatId);
     return;
   }
 
-  // Если просто фото вне состояния
   if (msg.photo) {
     await sendMsg(env, chatId, 'Чтобы сохранить фото в копилку, нажми «📸 Копилка фото» → «📸 Добавить фото».');
     return;
@@ -355,12 +350,7 @@ async function handleStateMessage(env, msg, st, uid, chatId, text) {
 
   if (action === 'want_custom') {
     if (!text) return false;
-    await kvSetJSON(env, 'want_today', {
-      uid,
-      text,
-      date: todayStr(),
-      by: uid
-    });
+    await kvSetJSON(env, 'want_today', { uid, text, date: todayStr(), by: uid });
     await clearState(env, uid);
     await sendMsg(env, chatId, `🎬 Записано желание на сегодня: <b>${escapeHtml(text)}</b>`);
     const partnerId = uid === HUSBAND_ID(env) ? WIFE_ID(env) : HUSBAND_ID(env);
@@ -385,13 +375,7 @@ async function handleStateMessage(env, msg, st, uid, chatId, text) {
     }
     const fileId = msg.photo[msg.photo.length - 1].file_id;
     const arr = await kvGetJSON(env, 'photo_box', []);
-    arr.push({
-      id: Date.now(),
-      file_id: fileId,
-      caption: msg.caption || '',
-      author: uid,
-      date: nowUlanBator()
-    });
+    arr.push({ id: Date.now(), file_id: fileId, caption: msg.caption || '', author: uid, date: nowUlanBator() });
     await kvSetJSON(env, 'photo_box', arr);
     await clearState(env, uid);
     await sendMsg(env, chatId, `📸 Фото сохранено в копилку! Всего: ${arr.length}`, mainReplyKeyboard());
@@ -416,11 +400,7 @@ async function handleStateMessage(env, msg, st, uid, chatId, text) {
       await sendMsg(env, chatId, 'Напиши название для голосового текстом.');
       return true;
     }
-    await setState(env, uid, {
-      action: 'jan_confirm',
-      file_id: st.file_id,
-      label: text
-    });
+    await setState(env, uid, { action: 'jan_confirm', file_id: st.file_id, label: text });
     await sendMsg(env, chatId, `Название: <b>${escapeHtml(text)}</b>\nКак сохранить?`, {
       inline_keyboard: [[
         { text: '🔓 Без пароля', callback_data: 'jan_save:0' },
@@ -457,14 +437,7 @@ async function handleStateMessage(env, msg, st, uid, chatId, text) {
 
     const key = `diary:${owner}`;
     const arr = await kvGetJSON(env, key, []);
-    const entry = {
-      id: Date.now(),
-      type,
-      content,
-      folder,
-      vis,
-      date: nowUlanBator()
-    };
+    const entry = { id: Date.now(), type, content, folder, vis, date: nowUlanBator() };
     arr.push(entry);
     await kvSetJSON(env, key, arr);
     await clearState(env, uid);
@@ -533,16 +506,11 @@ async function openMood(env, chatId) {
 async function openShopping(env, chatId) {
   const arr = await kvGetJSON(env, 'shopping', []);
   let out = '🛒 <b>Список покупок:</b>\n\n';
-  if (!arr.length) {
-    out += 'Список пуст.';
-  } else {
-    arr.forEach((it, idx) => {
-      out += `${idx + 1}. ${it.done ? '✅' : '⬜'} ${escapeHtml(it.text)}\n`;
-    });
-  }
+  if (!arr.length) out += 'Список пуст.';
+  else arr.forEach((it, idx) => { out += `${idx + 1}. ${it.done ? '✅' : '⬜'} ${escapeHtml(it.text)}\n`; });
   const rows = [];
   if (arr.length) {
-    rows.push(arr.slice(0, 10).map((it, idx) => ({
+    rows.push(arr.slice(0, 10).map((it) => ({
       text: `${it.done ? '✅' : '⬜'} ${it.text.slice(0, 20)}`,
       callback_data: `shop_tog:${it.id}`
     })));
@@ -818,7 +786,6 @@ async function handleCallback(env, cb) {
     return;
   }
 
-  // Заметки
   if (data === 'note_add') {
     await setState(env, uid, { action: 'note_add' });
     await sendMsg(env, chatId, 'Напиши текст заметки:', cancelInline('cancel'));
@@ -830,7 +797,6 @@ async function handleCallback(env, cb) {
     return;
   }
 
-  // Настроение
   if (data.startsWith('mood:')) {
     const mood = data.split(':')[1];
     await kvSetJSON(env, `mood:${uid}`, { mood, date: nowUlanBator() });
@@ -851,7 +817,6 @@ async function handleCallback(env, cb) {
     return;
   }
 
-  // Покупки
   if (data === 'shop_add') {
     await setState(env, uid, { action: 'shop_add' });
     await sendMsg(env, chatId, 'Напиши, что купить:', cancelInline('cancel'));
@@ -874,14 +839,12 @@ async function handleCallback(env, cb) {
     return;
   }
 
-  // Планы
   if (data === 'plan_add') {
     await setState(env, uid, { action: 'plan_add' });
     await sendMsg(env, chatId, 'Напиши план:', cancelInline('cancel'));
     return;
   }
 
-  // Задачи
   if (data.startsWith('task_tgt:')) {
     const target = data.split(':')[1];
     await setState(env, uid, { action: 'task_add', target });
@@ -889,7 +852,6 @@ async function handleCallback(env, cb) {
     return;
   }
 
-  // Хочу сегодня
   if (data.startsWith('want:')) {
     const what = data.split(':')[1];
     await kvSetJSON(env, 'want_today', { uid, text: what, date: todayStr(), by: uid });
@@ -904,14 +866,12 @@ async function handleCallback(env, cb) {
     return;
   }
 
-  // Работа
   if (data === 'work_add') {
     await setState(env, uid, { action: 'work_add' });
     await sendMsg(env, chatId, 'Напиши рабочую заметку:', cancelInline('cancel'));
     return;
   }
 
-  // Копилка фото
   if (data === 'photo_add') {
     await setState(env, uid, { action: 'photo_add' });
     await sendMsg(env, chatId, 'Отправь фото 📸 (можно с подписью):', cancelInline('cancel'));
@@ -924,15 +884,10 @@ async function handleCallback(env, cb) {
       return;
     }
     const pick = arr[Math.floor(Math.random() * arr.length)];
-    await tg(env, 'sendPhoto', {
-      chat_id: chatId,
-      photo: pick.file_id,
-      caption: pick.caption || `📸 ${pick.date}`
-    });
+    await tg(env, 'sendPhoto', { chat_id: chatId, photo: pick.file_id, caption: pick.caption || `📸 ${pick.date}` });
     return;
   }
 
-  // Дети
   if (data === 'ch_root') {
     await editMsg(env, chatId, mid, '👧 <b>Дети:</b>', {
       inline_keyboard: [
@@ -976,7 +931,6 @@ async function handleCallback(env, cb) {
     return;
   }
 
-  // Жан аудио
   if (data.startsWith('jan_save:')) {
     const locked = data.split(':')[1] === '1';
     const st = await getState(env, uid);
@@ -1066,7 +1020,6 @@ async function handleCallback(env, cb) {
     return;
   }
 
-  // Дневник
   if (data === 'diary_root') {
     await editMsg(env, chatId, mid, '📓 <b>Чей дневник открыть?</b>', {
       inline_keyboard: [
@@ -1113,7 +1066,6 @@ async function handleCallback(env, cb) {
     const parts = data.split(':');
     const vis = parts[1];
     const folder = parts[2];
-    const ownerId = parts[3];
     await setState(env, uid, { action: 'diary_wait_content', folder, vis });
     await editMsg(env, chatId, mid, `📓 Папка: <b>${escapeHtml(folder)}</b>\nВидимость: <b>${vis === 'all' ? '👥 Всем' : '🔒 Только мне'}</b>\n\nОтправь текст, голосовое или кружок:`, cancelInline('cancel'));
     return;
@@ -1148,7 +1100,6 @@ async function handleCallback(env, cb) {
     return;
   }
 
-  // Очистка
   if (data.startsWith('clear:')) {
     const what = data.split(':')[1];
     if (what === 'all') {
@@ -1173,21 +1124,21 @@ async function handleCron(env, event) {
   const wid = WIFE_ID(env);
   const now = new Date(Date.now() + 8 * 3600 * 1000);
   const day = now.getUTCDay(); // 0 вс, 6 сб
-  const hour = now.getUTCHours();
+  const hour = now.getUTCHours(); // местное время Улан-Удэ (UTC+8)
   const isWeekend = day === 0 || day === 6;
 
-  // 9:00 будни (01:00 UTC) — цитата + погода + проверка дат детей
-  if (hour === 1 && !isWeekend) {
+  // 09:00 по Улан-Удэ, будни — цитата + погода + проверка дат детей
+  if (hour === 9 && !isWeekend) {
     const weather = await getWeather();
-    const quote = 'Доброе утро! Пусть день будет спокойным и тёплым ☀️';
+    const quote = 'Пусть день будет спокойным и тёплым ☀️';
     for (const id of [hid, wid]) {
       await sendMsg(env, id, `☀️ <b>Доброе утро!</b>\n${quote}\n\n🌤 Улан-Удэ: ${weather}`);
     }
     await checkKidsDates(env);
   }
 
-  // 12:00 выходные (04:00 UTC)
-  if (hour === 4 && isWeekend) {
+  // 12:00 по Улан-Удэ, выходные
+  if (hour === 12 && isWeekend) {
     const weather = await getWeather();
     const wish = 'Хороших выходных! Отдохните и побудьте вместе 💛';
     for (const id of [hid, wid]) {
@@ -1195,8 +1146,8 @@ async function handleCron(env, event) {
     }
   }
 
-  // 21:00 (13:00 UTC) — вопрос на ночь обоим
-  if (hour === 13) {
+  // 21:00 по Улан-Удэ — вопрос на ночь обоим
+  if (hour === 21) {
     const q = '🌙 <b>Вопрос на ночь:</b> Что сегодня тебя порадовало?';
     for (const id of [hid, wid]) {
       await sendMsg(env, id, q);
