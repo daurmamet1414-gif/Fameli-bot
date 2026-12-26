@@ -116,7 +116,8 @@ function mainReplyKeyboard() {
       [{ text: '🎬 Хочу сегодня' }, { text: '💼 Работа' }],
       [{ text: '📸 Копилка фото' }, { text: '👧 Дети' }],
       [{ text: '😌 Жан' }, { text: '📓 Дневник' }],
-      [{ text: '🤖 Спросить ИИ' }, { text: '⚙️ Настройки' }]
+[{ text: '🆘 SOS', request_location: true }],
+[{ text: '🤖 Спросить ИИ' }, { text: '⚙️ Настройки' }]
     ],
     resize_keyboard: true,
     is_persistent: true
@@ -215,6 +216,19 @@ async function handleMessage(env, msg) {
   if (uid !== hid && uid !== wid) {
     await sendMsg(env, chatId, '⛔ Доступ только для членов семьи.');
     return;
+  }
+  if (msg.location) {
+  const partnerId = uid === hid ? wid : hid;
+  const who = uid === hid ? 'Дияр' : 'Жан';
+  await sendMsg(env, partnerId, `🆘 SOS! ${who} отправил(а) координаты:`);
+  await tg(env, 'sendLocation', {
+    chat_id: partnerId,
+    latitude: msg.location.latitude,
+    longitude: msg.location.longitude,
+    disable_notification: false
+  });
+  await sendMsg(env, chatId, '✅ Координаты отправлены партнёру.');
+  return;
   }
 
   if (text === '/start' || text === '/menu') {
